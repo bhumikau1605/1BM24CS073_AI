@@ -1,0 +1,41 @@
+import math
+import random
+
+
+def objective_function(x):
+    return x ** 2 + 10 * math.sin(x)
+
+
+def simulated_annealing(start_x, initial_temp=1000.0, cooling_rate=0.99, min_temp=1e-6, step_size=0.5):
+    current_x = start_x
+    current_energy = objective_function(current_x)
+    best_x = current_x
+    best_energy = current_energy
+    temp = initial_temp
+
+    while temp > min_temp:
+        neighbor_x = current_x + random.uniform(-step_size, step_size)
+        neighbor_energy = objective_function(neighbor_x)
+        delta_e = neighbor_energy - current_energy
+
+        if delta_e < 0 or random.random() < math.exp(-delta_e / temp):
+            current_x = neighbor_x
+            current_energy = neighbor_energy
+
+            if current_energy < best_energy:
+                best_x = current_x
+                best_energy = current_energy
+
+        temp *= cooling_rate
+
+    return best_x, best_energy
+
+
+if __name__ == "__main__":
+    random.seed(42)
+    initial_x = 8.0
+    optimal_x, min_val = simulated_annealing(initial_x)
+
+    print(f"Starting x: {initial_x}")
+    print(f"Global minimum x found: {optimal_x:.4f}")
+    print(f"Minimum value: {min_val:.4f}")
