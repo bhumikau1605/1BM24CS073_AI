@@ -1,0 +1,59 @@
+#Alpha Beta Pruning
+import math
+
+
+def alpha_beta_pruning(node, depth, alpha, beta, maximizing_player, tree, values):
+    if depth == 0 or node not in tree:
+        return values[node]
+
+    if maximizing_player:
+        max_eval = -math.inf
+        for child in tree[node]:
+            eval_score = alpha_beta_pruning(child, depth - 1, alpha, beta, False, tree, values)
+            max_eval = max(max_eval, eval_score)
+            alpha = max(alpha, eval_score)
+            if beta <= alpha:
+                print(f"Pruned remaining children of {node} (alpha={alpha}, beta={beta})")
+                break
+        return max_eval
+    else:
+        min_eval = math.inf
+        for child in tree[node]:
+            eval_score = alpha_beta_pruning(child, depth - 1, alpha, beta, True, tree, values)
+            min_eval = min(min_eval, eval_score)
+            beta = min(beta, eval_score)
+            if beta <= alpha:
+                print(f"Pruned remaining children of {node} (alpha={alpha}, beta={beta})")
+                break
+        return min_eval
+
+
+if __name__ == "__main__":
+    game_tree = {
+        "A": ["B", "C"],
+        "B": ["D", "E"],
+        "C": ["F", "G"],
+        "D": ["H", "I"],
+        "E": ["J", "K"],
+        "F": ["L", "M"],
+        "G": ["N", "O"]
+    }
+
+    leaf_values = {
+        "H": 3, "I": 5,
+        "J": 6, "K": 9,
+        "L": 1, "M": 2,
+        "N": 0, "O": -1
+    }
+
+    optimal_value = alpha_beta_pruning(
+        node="A",
+        depth=3,
+        alpha=-math.inf,
+        beta=math.inf,
+        maximizing_player=True,
+        tree=game_tree,
+        values=leaf_values
+    )
+
+    print(f"\nOptimal Value: {optimal_value}")
