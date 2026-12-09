@@ -1,0 +1,201 @@
+
+class Counter:
+    def __init__(self):
+        self.var_count = 0
+        self.skolem_count = 0
+
+    def next_var(self, base="v"):
+        self.var_count += 1
+        return f"{base}{self.var_count}"
+
+    def next_skolem(self):
+        self.skolem_count += 1
+        return f"SK{self.skolem_count}"
+
+
+def eliminate_implications(expr):
+    if not isinstance(expr, tuple):
+        return expr
+    op = expr[0]
+    if op == "IFF":
+        a = eliminate_implications(expr[1])
+        b = eliminate_implications(expr[2])
+        return ("AND", ("OR", ("NOT", a), b), ("OR", ("NOT", b), a))
+    elif op == "IMPLIES":
+        a = eliminate_implications(expr[1])
+        b = eliminate_implications(expr[2])
+        return ("OR", ("NOT", a), b)
+    elif op in ("FORALL", "EXISTS"):
+        return (op, expr[1], eliminate_implications(expr[2]))
+    else:
+        return (op,) + tuple(eliminate_implications(arg) for arg in expr[1:])
+
+
+def move_negations_inward(expr):
+    if not isinstance(expr, tuple):
+        return expr
+    op = expr[0]
+    if op == "NOT":
+        sub = expr[1]
+        if not isinstance(sub, tuple):
+            return expr
+        sub_op = sub[0]
+        if sub_op == "NOT":
+            return move_negations_inward(sub[1])
+        elif sub_op == "AND":
+            return ("OR", move_negations_inward(("NOT", sub[1])), move_negations_inward(("NOT", sub[2])))
+        elif sub_op == "OR":
+            return ("AND", move_negations_inward(("NOT", sub[1])), move_negations_inward(("NOT", sub[2])))
+        elif sub_op == "FORALL":
+            return ("EXISTS", sub[1], move_negations_inward(("NOT", sub[2])))
+        elif sub_op == "EXISTS":
+            return ("FORALL", sub[1], move_negations_inward(("NOT", sub[2])))
+        else:
+            return ("NOT", move_negations_inward(sub))
+    elif op in ("FORALL", "EXISTS"):
+        return (op, expr[1], move_negations_inward(expr[2]))
+    else:
+        return (op,) + tuple(move_negations_inward(arg) for arg in expr[1:])
+
+
+def substitute(expr, mapping):
+    if isinstance(expr, str):
+        return mapping.get(expr, expr)
+    if not isinstance(expr, tuple):
+        return expr
+    op = expr[0]
+    if op in ("FORALL", "EXISTS"):
+        var = expr[1]
+        new_mapping = {k: v for k, v in mapping.items() if k != var}
+        return (op, var, substitute(expr[2], new_mapping))
+    return (op,) + tuple(substitute(arg, mapping) for arg in expr[1:])
+
+
+def standardize_variables(expr, counter, env=None):
+    if env is None:
+        env = {}
+    if isinstance(expr, str):
+        return env.get(expr, expr)
+    if not isinstance(expr, tuple):
+        return expr
+    op = expr[0]
+    if op in ("FORALL", "EXISTS"):
+        old_var = expr[1]
+        new_var = counter.next_var(old_var)
+        new_env = env.copy()
+        new_env[old_var] = new_var
+        return (op, new_var, standardize_variables(expr[2], counter, new_env))
+    return (op,) + tuple(standardize_variables(arg, counter, env) for arg in expr[1:])
+
+
+def skolemize(expr, counter, universal_vars=None):
+    if universal_vars is None:
+        universal_vars = []
+    if not isinstance(expr, tuple):
+        return expr
+    op = expr[0]
+    if op == "FORALL":
+        var = expr[1]
+        return ("FORALL", var, skolemize(expr[2], counter, universal_vars + [var]))
+    elif op == "EXISTS":
+        var = expr[1]
+        sk_name = counter.next_skolem()
+        sk_term = (sk_name,) + tuple(universal_vars) if universal_vars else sk_name
+        body = substitute(expr[2], {var: sk_term})
+        return skolemize(body, counter, universal_vars)
+    else:
+        return (op,) + tuple(skolemize(arg, counter, universal_vars) for arg in expr[1:])
+
+
+def drop_universal_quantifiers(expr):
+    if not isinstance(expr, tuple):
+        return expr
+    op = expr[0]
+    if op == "FORALL":
+        return drop_universal_quantifiers(expr[2])
+    return (op,) + tuple(drop_universal_quantifiers(arg) for arg in expr[1:])
+
+
+def distribute_or_over_and(expr):
+    if not isinstance(expr, tuple):
+        return expr
+    op = expr[0]
+    if op == "AND":
+        return ("AND", distribute_or_over_and(expr[1]), distribute_or_over_and(expr[2]))
+    elif op == "OR":
+        a = distribute_or_over_and(expr[1])
+        b = distribute_or_over_and(expr[2])
+        if isinstance(a, tuple) and a[0] == "AND":
+            return ("AND", distribute_or_over_and(("OR", a[1], b)), distribute_or_over_and(("OR", a[2], b)))
+        if isinstance(b, tuple) and b[0] == "AND":
+            return ("AND", distribute_or_over_and(("OR", a, b[1])), distribute_or_over_and(("OR", a, b[2])))
+        return ("OR", a, b)
+    return expr
+
+
+def format_fol(expr):
+    if isinstance(expr, str):
+        return expr
+    op = expr[0]
+    if op == "NOT":
+        return f"~{format_fol(expr[1])}"
+    elif op == "AND":
+        return f"({format_fol(expr[1])} ^ {format_fol(expr[2])})"
+    elif op == "OR":
+        return f"({format_fol(expr[1])} v {format_fol(expr[2])})"
+    elif op == "IMPLIES":
+        return f"({format_fol(expr[1])} -> {format_fol(expr[2])})"
+    elif op == "IFF":
+        return f"({format_fol(expr[1])} <-> {format_fol(expr[2])})"
+    elif op == "FORALL":
+        return f"∀{expr[1]} {format_fol(expr[2])}"
+    elif op == "EXISTS":
+        return f"∃{expr[1]} {format_fol(expr[2])}"
+    else:
+        args = ", ".join(format_fol(arg) for arg in expr[1:])
+        return f"{op}({args})"
+
+
+def extract_clauses(expr):
+    if isinstance(expr, tuple) and expr[0] == "AND":
+        return extract_clauses(expr[1]) + extract_clauses(expr[2])
+    return [extract_literals(expr)]
+
+
+def extract_literals(expr):
+    if isinstance(expr, tuple) and expr[0] == "OR":
+        return extract_literals(expr[1]) + extract_literals(expr[2])
+    return [format_fol(expr)]
+
+
+def fol_to_cnf(expr):
+    counter = Counter()
+    step1 = eliminate_implications(expr)
+    step2 = move_negations_inward(step1)
+    step3 = standardize_variables(step2, counter)
+    step4 = skolemize(step3, counter)
+    step5 = drop_universal_quantifiers(step4)
+    step6 = distribute_or_over_and(step5)
+    return step6, extract_clauses(step6)
+
+
+if __name__ == "__main__":
+    fol_statement = (
+        "FORALL", "x",
+        ("IMPLIES",
+            ("FORALL", "y", ("IMPLIES", ("Animal", "y"), ("Loves", "x", "y"))),
+            ("EXISTS", "y", ("Loves", "y", "x"))
+        )
+    )
+
+    print("Original FOL:")
+    print(format_fol(fol_statement))
+
+    cnf_tree, clauses = fol_to_cnf(fol_statement)
+
+    print("\nCNF Expression:")
+    print(format_fol(cnf_tree))
+
+    print("\nClausal Form:")
+    for idx, clause in enumerate(clauses, 1):
+        print(f"Clause {idx}: {{ {', '.join(clause)} }}")
